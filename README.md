@@ -4,7 +4,7 @@ Compare exchange and liquidity pool turnover by ordered asset pair and venue. Re
 
 ## Reconcile reversed trades
 
-[Try the interactive demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) · [Contributor task](https://github.com/OrbitAnchorLab/venue-volume/issues/1)
+[Try the interactive demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) · [Open issues](https://github.com/OrbitAnchorLab/venue-volume/issues)
 
 The two order book fills combine to 9 USD:BANK and 3 XLM. The pool fill remains separate. The table reports integer units of 0.0000001.
 

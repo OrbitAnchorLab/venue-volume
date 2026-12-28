@@ -1,12 +1,8 @@
 # Contributing to venue-volume
 
-## Group fills into UTC volume buckets
+## Find an open task
 
-A single total hides periods when liquidity shifts between venues. Support optional hourly grouping using ledger_close_time.
-
-Define half-open UTC windows. Test exact hour boundaries, equivalent timezone offsets and fills in reverse order. Check that summing buckets reproduces each venue total and compute shares within each bucket.
-
-Check [open issues](https://github.com/OrbitAnchorLab/venue-volume/issues) for current work. Other use cases are welcome.
+Browse [open issues](https://github.com/OrbitAnchorLab/venue-volume/issues). Check for linked pull requests and recent discussion before starting. If you plan to work on an issue, describe your approach there so contributors can coordinate. To suggest a new feature, include a concrete Stellar workflow and a small synthetic example.
 
 ## Reproduce a problem
 
@@ -23,7 +19,7 @@ python3 -m unittest -v
 python3 report.py < example.json
 ```
 
-[Try the demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) and compare it with the [first example in the README](README.md). See [issue #1](https://github.com/OrbitAnchorLab/venue-volume/issues/1) for the task status and discussion. If you plan to work on it, share your approach there so other contributors can coordinate.
+[Try the demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) and compare it with the [first example in the README](README.md).
 
 ## Submit a change
 
