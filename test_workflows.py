@@ -87,3 +87,41 @@ class WorkflowTests(unittest.TestCase):
         venue = report.summarize(report.analyze(self.data))["XLM/USD:B"]["orderbook"]
         self.assertIsNone(venue["base_share"])
         self.assertIsNone(venue["counter_per_base"])
+
+    def test_pool_breakdown_reconciles_after_reverse_merge(self):
+        self.data = json.loads(Path("pools.json").read_text())
+        result = self.cli("--by-pool", "--merge-reverse")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report_data = json.loads(result.stdout)
+        pair = "USD:B/XLM"
+        self.assertEqual(
+            report_data["pools"][pair],
+            {
+                "POOL1": {"base": 70_000_000, "counter": 30_000_000, "fills": 2},
+                "POOL2": {"base": 50_000_000, "counter": 10_000_000, "fills": 1},
+                "unknown": {"base": 60_000_000, "counter": 20_000_000, "fills": 1},
+            },
+        )
+        pool_total = report_data["total"][pair]["liquidity_pool"]
+        self.assertEqual(
+            pool_total["base"],
+            sum(pool["base"] for pool in report_data["pools"][pair].values()),
+        )
+        self.assertEqual(
+            pool_total["counter"],
+            sum(pool["counter"] for pool in report_data["pools"][pair].values()),
+        )
+        self.assertEqual(report_data["total"][pair]["orderbook"]["base"], 80_000_000)
+        self.assertEqual(
+            report_data["total"][pair]["orderbook"]["counter"], 50_000_000
+        )
+
+    def test_conflicting_pool_ids_rejected(self):
+        self.data = json.loads(Path("pools.json").read_text())
+        self.rows = self.data["_embedded"]["records"]
+        self.rows[0]["counter_liquidity_pool_id"] = "POOL2"
+        self.rows[1]["counter_liquidity_pool_id"] = "POOL2"
+        result = self.cli("--by-pool")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(result.stdout)
+        self.assertIn("conflicting liquidity pool ids", result.stderr)

@@ -64,14 +64,14 @@ def unique(rows):
         yield record
 
 
+def asset(row, side):
+    if row[side + "_asset_type"] == "native":
+        return "XLM"
+    return row[side + "_asset_code"] + ":" + row[side + "_asset_issuer"]
+
+
 def analyze(data):
     rows = records(data)
-
-    def asset(row, side):
-        if row[side + "_asset_type"] == "native":
-            return "XLM"
-        return row[side + "_asset_code"] + ":" + row[side + "_asset_issuer"]
-
     totals = {}
     for row in unique(rows):
         pair = asset(row, "base") + "/" + asset(row, "counter")
@@ -81,6 +81,36 @@ def analyze(data):
         for side in venue:
             venue[side] += units(row[side + "_amount"])
     return totals
+
+
+def liquidity_pool_id(row):
+    identifiers = []
+    for field in ("base_liquidity_pool_id", "counter_liquidity_pool_id"):
+        value = row.get(field)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("invalid liquidity pool id")
+        identifiers.append(value)
+    if len(set(identifiers)) > 1:
+        raise ValueError("conflicting liquidity pool ids")
+    return identifiers[0] if identifiers else "unknown"
+
+
+def analyze_pools(data):
+    pools = {}
+    for row in unique(records(data)):
+        if row["trade_type"] != "liquidity_pool":
+            continue
+        pair = asset(row, "base") + "/" + asset(row, "counter")
+        pool_id = liquidity_pool_id(row)
+        amounts = pools.setdefault(pair, {}).setdefault(
+            pool_id, {"base": 0, "counter": 0, "fills": 0}
+        )
+        amounts["base"] += units(row["base_amount"])
+        amounts["counter"] += units(row["counter_amount"])
+        amounts["fills"] += 1
+    return pools
 
 
 def summarize(totals):
@@ -112,6 +142,22 @@ def normalize_pairs(totals):
     return normalized
 
 
+def normalize_pools(pools):
+    normalized = {}
+    for pair, pool_records in pools.items():
+        left, right = pair.split("/")
+        reverse = left > right
+        key = right + "/" + left if reverse else pair
+        for pool_id, values in pool_records.items():
+            target = normalized.setdefault(key, {}).setdefault(
+                pool_id, {"base": 0, "counter": 0, "fills": 0}
+            )
+            target["base"] += values["counter" if reverse else "base"]
+            target["counter"] += values["base" if reverse else "counter"]
+            target["fills"] += values["fills"]
+    return normalized
+
+
 def fetch(url):
     with urlopen(url, timeout=20) as response:
         return json.load(response)
@@ -138,6 +184,11 @@ def main():
         "--shares",
         action="store_true",
         help="include rational venue shares and aggregate execution prices",
+    )
+    parser.add_argument(
+        "--by-pool",
+        action="store_true",
+        help="include liquidity-pool totals grouped by pool ID",
     )
     parser.add_argument(
         "--pages",
@@ -167,11 +218,22 @@ def main():
             if args.testnet or args.mainnet
             else json.load(sys.stdin)
         )
-        result = analyze(data)
-        if args.merge_reverse:
-            result = normalize_pairs(result)
-        if args.shares:
-            result = summarize(result)
+        if args.by_pool:
+            result = {
+                "total": analyze(data),
+                "pools": analyze_pools(data),
+            }
+            if args.merge_reverse:
+                result["total"] = normalize_pairs(result["total"])
+                result["pools"] = normalize_pools(result["pools"])
+            if args.shares:
+                result["total"] = summarize(result["total"])
+        else:
+            result = analyze(data)
+            if args.merge_reverse:
+                result = normalize_pairs(result)
+            if args.shares:
+                result = summarize(result)
         output = json.dumps(result, indent=2, sort_keys=True)
         if args.save_input:
             with open(args.save_input, "x", encoding="utf-8") as stream:
