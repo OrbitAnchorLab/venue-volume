@@ -14,3 +14,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest
+      - name: Install CLI and check a snapshot round trip
+        run: |
+          python -m pip install .
+          cd "$RUNNER_TEMP"
+          stellar-venue-volume --save-input data.json < "$GITHUB_WORKSPACE/example.json" > first.json
+          stellar-venue-volume < data.json > replay.json
+          diff -u first.json replay.json
+          python -c "from stellar_venue_volume import analyze"

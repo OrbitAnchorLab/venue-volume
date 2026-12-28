@@ -1,0 +1,2 @@
+include example.json report.py test*.py CONTRIBUTING.md
+include workflow.json

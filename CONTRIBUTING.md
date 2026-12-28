@@ -16,7 +16,7 @@ Run `python3 report.py --shares < workflow.json` as a reference. Include your Py
 
 1. Start from main and create a topic branch.
 2. Add a failing example to test_workflows.py. Keep network access out of the test suite.
-3. Update report.py and preserve the default JSON format unless a migration is documented.
+3. Update `stellar_venue_volume.py` and preserve the default JSON format unless a migration is documented.
 4. Run `python3 -m unittest -v` and replay both README examples.
 5. Explain the user impact in the pull request and include before and after output.
 

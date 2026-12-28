@@ -2,6 +2,33 @@
 
 Compare exchange and liquidity pool turnover by ordered asset pair and venue. Reverse pairs stay separate. Amounts use integer units of 10^-7.
 
+## Install the preview
+
+From a source checkout on Python 3.11 or newer, run these commands in a virtual environment. The installed command has no runtime dependencies beyond Python.
+
+```sh
+python -m pip install .
+stellar-venue-volume --version
+stellar-venue-volume --testnet --save-input testnet.snapshot.json > first.json
+stellar-venue-volume < testnet.snapshot.json > replay.json
+diff -u first.json replay.json
+```
+
+The last command should produce no differences. Use a fresh filename for each capture. The CLI refuses to replace an existing snapshot. A snapshot contains the input to the analysis, including any identifiers in the response. Keep it private when processing customer data.
+
+Use `--mainnet` for read-only access to the public Stellar network. Without a network option the command reads stdin. Snapshots do not record the network, so keep the network name in your filename.
+
+## Python integration
+
+```python
+import json
+from pathlib import Path
+from stellar_venue_volume import analyze
+
+snapshot = json.loads(Path("testnet.snapshot.json").read_text())
+print(analyze(snapshot))
+```
+
 ## Try it offline
 
 Use Python 3.11 or newer with the standard library. Run from the repository root. The sample identifiers are synthetic.
@@ -58,7 +85,7 @@ python3 report.py --testnet --pages 2
 
 [Inspect the raw Horizon response](https://horizon-testnet.stellar.org/trades?order=desc&limit=100). The offline command expects the same JSON structure. Save the raw response to replay an observation later. Report output has a different structure.
 
-Live reads default to one page. Use `--pages N` with Testnet for 1 to 20 pages, each containing up to 100 rows. The last paging token selects the next page. An empty page stops the scan. Pages can change during collection. Identical records sharing a `id` count once. Conflicting copies cause an error. Rows without this field count individually. Input amounts are nonnegative decimal strings with up to seven fractional digits. Integer amounts in the output use units of 0.0000001 of the corresponding asset.
+Live reads default to one page. Use `--pages N` with either network for 1 to 20 pages, each containing up to 100 rows. The last paging token selects the next page. An empty page stops the scan. Pages can change during collection. Identical records sharing a `id` count once. Conflicting copies cause an error. Rows without this field count individually. Input amounts are nonnegative decimal strings with up to seven fractional digits. Integer amounts in the output use units of 0.0000001 of the corresponding asset.
 
 The CLI writes JSON to stdout. Input and network errors return status 1 with a diagnostic on stderr. Invalid command options return status 2. The tool reads public data and never needs a wallet or signing key.
 
