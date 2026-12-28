@@ -18,6 +18,14 @@ The last command should produce no differences. Use a fresh filename for each ca
 
 Use `--mainnet` for read-only access to the public Stellar network. Without a network option the command reads stdin. Snapshots do not record the network, so keep the network name in your filename.
 
+## Combine reversed trading pairs
+
+```sh
+stellar-venue-volume --merge-reverse --shares < workflow.json
+```
+
+Pair normalization sorts the two full asset identifiers lexicographically. When the order changes, base and counter quantities swap before aggregation. For example, a fill of 1 XLM against 3 USD:B becomes 3 USD:B against 1 XLM. Shares and prices then use the new base. Venue types and different issuers stay separate. This changes the unit of the displayed price for reversed pairs. Use default output to retain the original direction.
+
 ## Python integration
 
 ```python

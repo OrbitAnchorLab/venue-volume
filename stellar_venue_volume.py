@@ -97,6 +97,21 @@ def summarize(totals):
     return totals
 
 
+def normalize_pairs(totals):
+    normalized = {}
+    for pair, venues in totals.items():
+        left, right = pair.split("/")
+        reverse = left > right
+        key = right + "/" + left if reverse else pair
+        for venue, values in venues.items():
+            target = normalized.setdefault(key, {}).setdefault(
+                venue, {"base": 0, "counter": 0}
+            )
+            target["base"] += values["counter" if reverse else "base"]
+            target["counter"] += values["base" if reverse else "counter"]
+    return normalized
+
+
 def fetch(url):
     with urlopen(url, timeout=20) as response:
         return json.load(response)
@@ -104,7 +119,7 @@ def fetch(url):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.2.0")
     parser.add_argument(
         "--save-input", metavar="PATH", help="write replayable input JSON to a new file"
     )
@@ -130,7 +145,13 @@ def main():
         default=None,
         help="fetch 1 to 20 Horizon pages of up to 100 records each",
     )
+    parser.add_argument(
+        "--merge-reverse",
+        action="store_true",
+        help="normalize reversed pairs before computing venue statistics",
+    )
     args = parser.parse_args()
+
     if args.pages is not None and (
         not (args.testnet or args.mainnet) or not 1 <= args.pages <= 20
     ):
@@ -147,6 +168,8 @@ def main():
             else json.load(sys.stdin)
         )
         result = analyze(data)
+        if args.merge_reverse:
+            result = normalize_pairs(result)
         if args.shares:
             result = summarize(result)
         output = json.dumps(result, indent=2, sort_keys=True)
