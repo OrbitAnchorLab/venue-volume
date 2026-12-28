@@ -12,6 +12,19 @@ Check [open issues](https://github.com/OrbitAnchorLab/venue-volume/issues) for c
 
 Run `python3 report.py --shares < workflow.json` as a reference. Include your Python version, exact command, expected output and a minimal synthetic response. Keep secrets, customer identifiers and transaction histories out of public reports.
 
+## Check your setup
+
+From a fresh checkout, run these commands before changing code. No network connection or Python packages are needed after cloning.
+
+```sh
+git clone https://github.com/OrbitAnchorLab/venue-volume.git
+cd venue-volume
+python3 -m unittest -v
+python3 report.py < example.json
+```
+
+[Try the demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) and compare it with the [first example in the README](README.md). See [issue #1](https://github.com/OrbitAnchorLab/venue-volume/issues/1) for the task status and discussion. If you plan to work on it, share your approach there so other contributors can coordinate.
+
 ## Submit a change
 
 1. Start from main and create a topic branch.

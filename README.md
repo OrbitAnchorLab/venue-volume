@@ -2,6 +2,18 @@
 
 Compare exchange and liquidity pool turnover by ordered asset pair and venue. Reverse pairs stay separate. Amounts use integer units of 10^-7.
 
+## Reconcile reversed trades
+
+[Try the interactive demo](https://orbitanchorlab.github.io/.github/#demo/venue-volume) · [Contributor task](https://github.com/OrbitAnchorLab/venue-volume/issues/1)
+
+The two order book fills combine to 9 USD:BANK and 3 XLM. The pool fill remains separate. The table reports integer units of 0.0000001.
+
+Choose **Download JSON** in the demo. From this repository, run the following with the downloaded file in your current directory. This example uses synthetic records and requires only Python 3.11 or newer.
+
+```sh
+python3 report.py --merge-reverse < venue-volume-demo.snapshot.json
+```
+
 ## Install the preview
 
 From a source checkout on Python 3.11 or newer, run these commands in a virtual environment. The installed command has no runtime dependencies beyond Python.
