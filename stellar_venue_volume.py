@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -83,6 +84,36 @@ def analyze(data):
     return totals
 
 
+def utc_hour(value):
+    if not isinstance(value, str):
+        raise ValueError("expected timezone-aware ledger_close_time")
+    timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        closed = datetime.fromisoformat(timestamp)
+    except ValueError as error:
+        raise ValueError("invalid ledger_close_time") from error
+    if closed.tzinfo is None or closed.utcoffset() is None:
+        raise ValueError("ledger_close_time must include a timezone")
+    return closed.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+def analyze_hourly(data):
+    rows = list(unique(records(data)))
+    groups = {}
+    for row in rows:
+        start = utc_hour(row["ledger_close_time"])
+        groups.setdefault(start, []).append(row)
+    return {
+        "total": analyze({"_embedded": {"records": rows}}),
+        "hours": {
+            start.strftime("%Y-%m-%dT%H:%M:%SZ"): analyze(
+                {"_embedded": {"records": grouped_rows}}
+            )
+            for start, grouped_rows in sorted(groups.items())
+        },
+    }
+
+
 def summarize(totals):
     from fractions import Fraction
 
@@ -140,6 +171,11 @@ def main():
         help="include rational venue shares and aggregate execution prices",
     )
     parser.add_argument(
+        "--hourly",
+        action="store_true",
+        help="group trades into half-open UTC hours using ledger_close_time",
+    )
+    parser.add_argument(
         "--pages",
         type=int,
         default=None,
@@ -167,11 +203,26 @@ def main():
             if args.testnet or args.mainnet
             else json.load(sys.stdin)
         )
-        result = analyze(data)
-        if args.merge_reverse:
-            result = normalize_pairs(result)
-        if args.shares:
-            result = summarize(result)
+        if args.hourly:
+            result = analyze_hourly(data)
+            if args.merge_reverse:
+                result["total"] = normalize_pairs(result["total"])
+                result["hours"] = {
+                    start: normalize_pairs(totals)
+                    for start, totals in result["hours"].items()
+                }
+            if args.shares:
+                result["total"] = summarize(result["total"])
+                result["hours"] = {
+                    start: summarize(totals)
+                    for start, totals in result["hours"].items()
+                }
+        else:
+            result = analyze(data)
+            if args.merge_reverse:
+                result = normalize_pairs(result)
+            if args.shares:
+                result = summarize(result)
         output = json.dumps(result, indent=2, sort_keys=True)
         if args.save_input:
             with open(args.save_input, "x", encoding="utf-8") as stream:

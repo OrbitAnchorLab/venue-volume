@@ -87,3 +87,44 @@ class WorkflowTests(unittest.TestCase):
         venue = report.summarize(report.analyze(self.data))["XLM/USD:B"]["orderbook"]
         self.assertIsNone(venue["base_share"])
         self.assertIsNone(venue["counter_per_base"])
+
+    def test_hourly_utc_boundaries_shares_and_total_reconciliation(self):
+        self.data = json.loads(Path("hourly.json").read_text())
+        result = self.cli("--hourly", "--shares")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report_data = json.loads(result.stdout)
+        hours = report_data["hours"]
+        self.assertEqual(
+            list(hours), ["2024-01-01T00:00:00Z", "2024-01-01T01:00:00Z"]
+        )
+        self.assertEqual(
+            hours["2024-01-01T00:00:00Z"]["XLM/USD:B"]["orderbook"]["base_share"],
+            "1/3",
+        )
+        self.assertEqual(
+            hours["2024-01-01T00:00:00Z"]["XLM/USD:B"]["liquidity_pool"][
+                "base_share"
+            ],
+            "2/3",
+        )
+        self.assertEqual(
+            hours["2024-01-01T01:00:00Z"]["XLM/USD:B"]["orderbook"]["base_share"],
+            "3/4",
+        )
+        self.assertEqual(
+            hours["2024-01-01T01:00:00Z"]["XLM/USD:B"]["liquidity_pool"][
+                "base_share"
+            ],
+            "1/4",
+        )
+
+        for pair, venues in report_data["total"].items():
+            for venue, totals in venues.items():
+                for side in ("base", "counter"):
+                    self.assertEqual(
+                        totals[side],
+                        sum(
+                            bucket[pair][venue][side]
+                            for bucket in hours.values()
+                        ),
+                    )

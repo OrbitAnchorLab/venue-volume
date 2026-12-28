@@ -97,6 +97,71 @@ For XLM/USD:B the order book trades 1 XLM for 3 USD and the pool trades 2 XLM fo
 
 Ratios are exact strings. Undefined ratios are null. The ordered pair determines the denominator. A reversed pair stays separate. These are historical fills within the sample, so they cannot establish a current executable quote.
 
+## Group volume into UTC hours
+
+Use `--hourly` to group fills by `ledger_close_time`. Each key in `hours` is the UTC hour start; its window is half-open, `[start, start + 1 hour)`. Timestamps are normalized to UTC before flooring, so equivalent timezone offsets share a bucket and a fill exactly on an hour boundary belongs to the new hour. The report also includes `total`, which equals the sum of the hourly buckets. With `--shares`, each bucket's venue shares are computed against that bucket's base volume.
+
+```sh
+python3 report.py --hourly --shares < hourly.json
+```
+
+The fixture is intentionally out of order. The orderbook fill at 01:00Z is in the second bucket, while `01:00+01:00` and `19:00-05:00` are both in the first bucket at 00:00Z.
+
+```json
+{
+  "hours": {
+    "2024-01-01T00:00:00Z": {
+      "XLM/USD:B": {
+        "liquidity_pool": {
+          "base": 20000000,
+          "base_share": "2/3",
+          "counter": 40000000,
+          "counter_per_base": "2"
+        },
+        "orderbook": {
+          "base": 10000000,
+          "base_share": "1/3",
+          "counter": 30000000,
+          "counter_per_base": "3"
+        }
+      }
+    },
+    "2024-01-01T01:00:00Z": {
+      "XLM/USD:B": {
+        "liquidity_pool": {
+          "base": 10000000,
+          "base_share": "1/4",
+          "counter": 40000000,
+          "counter_per_base": "4"
+        },
+        "orderbook": {
+          "base": 30000000,
+          "base_share": "3/4",
+          "counter": 60000000,
+          "counter_per_base": "2"
+        }
+      }
+    }
+  },
+  "total": {
+    "XLM/USD:B": {
+      "liquidity_pool": {
+        "base": 30000000,
+        "base_share": "3/7",
+        "counter": 80000000,
+        "counter_per_base": "8/3"
+      },
+      "orderbook": {
+        "base": 40000000,
+        "base_share": "4/7",
+        "counter": 90000000,
+        "counter_per_base": "9/4"
+      }
+    }
+  }
+}
+```
+
 ## Read Stellar Testnet
 
 ```sh
