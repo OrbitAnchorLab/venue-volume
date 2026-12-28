@@ -1,0 +1,24 @@
+{
+  "_embedded": {
+    "records": [
+      {
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "orderbook",
+        "base_amount": "1",
+        "counter_amount": "3"
+      },
+      {
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "liquidity_pool",
+        "base_amount": "2",
+        "counter_amount": "4"
+      }
+    ]
+  }
+}
