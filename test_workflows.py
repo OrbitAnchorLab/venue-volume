@@ -202,3 +202,90 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertFalse(result.stdout)
         self.assertIn("timezone", result.stderr)
+
+    def coverage_rows(self, times):
+        template = json.loads(Path("hourly.json").read_text())["_embedded"]["records"][0]
+        rows = []
+        for index, moment in enumerate(times):
+            row = dict(template, id=str(index), ledger_close_time=moment)
+            rows.append(row)
+        self.data = {"_embedded": {"records": rows}}
+        return rows
+
+    def test_hourly_coverage_reports_unobserved_ranges(self):
+        rows = self.coverage_rows(
+            [
+                "2024-01-01T01:00:00Z",
+                "2024-01-01T04:00:00+01:00",  # 03:00Z, same hour as below
+                "2024-01-01T03:30:00Z",
+                "2024-01-01T06:00:00Z",  # exactly at the end: outside
+            ]
+        )
+        rows.append(rows[0].copy())  # repeated ID counts once
+        result = self.cli(
+            "--hourly",
+            "--coverage-start",
+            "2024-01-01T01:00:00+01:00",  # 00:00Z after normalization
+            "--coverage-end",
+            "2024-01-01T06:00:00Z",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report_data = json.loads(result.stdout)
+        self.assertEqual(
+            report_data["coverage"],
+            {
+                "start": "2024-01-01T00:00:00Z",
+                "end": "2024-01-01T06:00:00Z",
+                "expected_hours": 6,
+                "observed_hours": 2,
+                "unobserved_hours": 4,
+                "unobserved_ranges": [
+                    {"start": "2024-01-01T00:00:00Z", "end": "2024-01-01T01:00:00Z", "hours": 1},
+                    {"start": "2024-01-01T02:00:00Z", "end": "2024-01-01T03:00:00Z", "hours": 1},
+                    {"start": "2024-01-01T04:00:00Z", "end": "2024-01-01T06:00:00Z", "hours": 2},
+                ],
+            },
+        )
+        # Bounds affect coverage only: totals and buckets are unchanged.
+        plain = json.loads(self.cli("--hourly").stdout)
+        self.assertEqual(report_data["total"], plain["total"])
+        self.assertEqual(report_data["hours"], plain["hours"])
+
+    def test_hourly_coverage_empty_and_long_gap_stay_compact(self):
+        self.coverage_rows([])
+        result = self.cli(
+            "--hourly",
+            "--coverage-start",
+            "2024-01-01T00:00:00Z",
+            "--coverage-end",
+            "2025-01-01T00:00:00Z",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        coverage = json.loads(result.stdout)["coverage"]
+        self.assertEqual(coverage["expected_hours"], 366 * 24)
+        self.assertEqual(coverage["observed_hours"], 0)
+        self.assertEqual(len(coverage["unobserved_ranges"]), 1)
+        self.assertEqual(coverage["unobserved_ranges"][0]["hours"], 366 * 24)
+
+    def test_hourly_coverage_rejects_bad_bounds(self):
+        self.coverage_rows([])
+        bad = [
+            ("--coverage-start", "2024-01-01T00:00:00Z"),  # partial pair
+            ("--coverage-start", "2024-01-01T00:00:00Z",
+             "--coverage-end", "2024-01-01T06:00:00Z"),  # outside hourly mode
+        ]
+        for args in bad:
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*args).returncode, 2)
+        for start, end in [
+            ("2024-01-01T00:30:00Z", "2024-01-01T06:00:00Z"),  # unaligned
+            ("2024-01-01T00:00:00", "2024-01-01T06:00:00Z"),  # no timezone
+            ("2024-01-01T06:00:00Z", "2024-01-01T06:00:00Z"),  # equal
+            ("2024-01-01T07:00:00Z", "2024-01-01T06:00:00Z"),  # reversed
+        ]:
+            with self.subTest(start=start, end=end):
+                result = self.cli(
+                    "--hourly", "--coverage-start", start, "--coverage-end", end
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertFalse(result.stdout)

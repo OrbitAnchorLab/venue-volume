@@ -4,7 +4,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -114,6 +114,73 @@ def analyze_hourly(data):
     }
 
 
+def _iso_z(moment):
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def coverage_bound(value):
+    """Parse a timezone-aware bound that aligns to a UTC hour after normalization."""
+    if not isinstance(value, str):
+        raise ValueError("coverage bounds must be timezone-aware timestamps")
+    timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        bound = datetime.fromisoformat(timestamp)
+    except ValueError as error:
+        raise ValueError("invalid coverage bound") from error
+    if bound.tzinfo is None or bound.utcoffset() is None:
+        raise ValueError("coverage bounds must include a timezone")
+    bound = bound.astimezone(timezone.utc)
+    if bound.minute or bound.second or bound.microsecond:
+        raise ValueError("coverage bounds must align to UTC hours")
+    return bound
+
+
+def coverage_summary(data, start, end):
+    """Observed/unobserved UTC hours in [start, end) across all venues and pairs.
+
+    Missing hours are reported as compact contiguous ranges, so a long gap
+    stays a single entry instead of one row per hour.
+    """
+    start, end = coverage_bound(start), coverage_bound(end)
+    if end <= start:
+        raise ValueError("coverage end must be after coverage start")
+    expected = int((end - start) / timedelta(hours=1))
+    observed = set()
+    for row in unique(records(data)):
+        hour = utc_hour(row["ledger_close_time"])
+        if start <= hour < end:
+            observed.add(hour)
+    observed = sorted(observed)
+    ranges = []
+    cursor = start
+    for hour in observed:
+        if hour > cursor:
+            ranges.append(
+                {
+                    "start": _iso_z(cursor),
+                    "end": _iso_z(hour),
+                    "hours": int((hour - cursor) / timedelta(hours=1)),
+                }
+            )
+        cursor = max(cursor, hour + timedelta(hours=1))
+    if cursor < end:
+        ranges.append(
+            {
+                "start": _iso_z(cursor),
+                "end": _iso_z(end),
+                "hours": int((end - cursor) / timedelta(hours=1)),
+            }
+        )
+    return {
+        "start": _iso_z(start),
+        "end": _iso_z(end),
+        "expected_hours": expected,
+        "observed_hours": len(observed),
+        "unobserved_hours": expected - len(observed),
+        "unobserved_ranges": ranges,
+    }
+
+
 def liquidity_pool_id(row):
     identifiers = []
     for field in ("base_liquidity_pool_id", "counter_liquidity_pool_id"):
@@ -175,7 +242,20 @@ def normalize_pairs(totals):
     return normalized
 
 
-def volume_report(data, *, hourly=False, by_pool=False, merge_reverse=False, shares=False):
+def volume_report(
+    data,
+    *,
+    hourly=False,
+    by_pool=False,
+    merge_reverse=False,
+    shares=False,
+    coverage_start=None,
+    coverage_end=None,
+):
+    if (coverage_start is None) != (coverage_end is None):
+        raise ValueError("coverage bounds must be given together")
+    if coverage_start is not None and not hourly:
+        raise ValueError("coverage bounds require hourly mode")
     def venue_stats(totals):
         if merge_reverse:
             totals = normalize_pairs(totals)
@@ -193,6 +273,8 @@ def volume_report(data, *, hourly=False, by_pool=False, merge_reverse=False, sha
     if by_pool:
         pools = analyze_pools(data)
         result["pools"] = normalize_pairs(pools) if merge_reverse else pools
+    if coverage_start is not None:
+        result["coverage"] = coverage_summary(data, coverage_start, coverage_end)
     return result
 
 
@@ -240,12 +322,26 @@ def main():
         help="fetch 1 to 20 Horizon pages of up to 100 records each",
     )
     parser.add_argument(
+        "--coverage-start",
+        metavar="TIMESTAMP",
+        help="with --hourly, report unobserved UTC hours from this hour-aligned bound",
+    )
+    parser.add_argument(
+        "--coverage-end",
+        metavar="TIMESTAMP",
+        help="exclusive end bound for --coverage-start",
+    )
+    parser.add_argument(
         "--merge-reverse",
         action="store_true",
         help="normalize reversed pairs before computing venue statistics",
     )
     args = parser.parse_args()
 
+    if (args.coverage_start is None) != (args.coverage_end is None):
+        parser.error("--coverage-start and --coverage-end must be used together")
+    if args.coverage_start is not None and not args.hourly:
+        parser.error("--coverage-start/--coverage-end require --hourly")
     if args.pages is not None and (
         not (args.testnet or args.mainnet) or not 1 <= args.pages <= 20
     ):
@@ -267,6 +363,8 @@ def main():
             by_pool=args.by_pool,
             merge_reverse=args.merge_reverse,
             shares=args.shares,
+            coverage_start=args.coverage_start,
+            coverage_end=args.coverage_end,
         )
         output = json.dumps(result, indent=2, sort_keys=True)
         if args.save_input:
