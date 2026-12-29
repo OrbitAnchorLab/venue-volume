@@ -162,6 +162,14 @@ The fixture is intentionally out of order. The orderbook fill at 01:00Z is in th
 }
 ```
 
+Add paired `--coverage-start` and `--coverage-end` bounds to `--hourly` to see which UTC hours in a window have no observed fills. The bounds must be timezone-aware and align to UTC hours after normalization; the start is included and the end excluded. The `coverage` summary counts expected, observed and unobserved hours across all venues and pairs, and lists missing hours as compact contiguous ranges. Totals and hourly buckets are unchanged — the bounds affect coverage only.
+
+```sh
+python3 report.py --hourly --coverage-start 2024-01-01T00:00:00Z --coverage-end 2024-01-01T06:00:00Z < hourly.json
+```
+
+For `hourly.json` the fills land in the 00:00Z and 01:00Z buckets, so `coverage` reports 6 expected hours, 2 observed, 4 unobserved, and one range `[2024-01-01T02:00:00Z, 2024-01-01T06:00:00Z)`. An unobserved hour only means no fill in the supplied sample fell in it: a quiet market and an incomplete export can both produce unobserved hours, so it is not proof that nothing traded.
+
 ## Break down liquidity-pool volume by pool
 
 Use `--by-pool` to include a `pools` section alongside the existing venue `total`. Pool IDs are read from either `base_liquidity_pool_id` or `counter_liquidity_pool_id`. A missing ID is reported under `unknown`, and contradictory nonempty IDs are rejected. Each pool reports integer base/counter units and fill count. Orderbook fills remain only in the venue total. `--merge-reverse` swaps amounts for the pool breakdown while preserving the pool ID.
