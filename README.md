@@ -97,6 +97,34 @@ For XLM/USD:B the order book trades 1 XLM for 3 USD and the pool trades 2 XLM fo
 
 Ratios are exact strings. Undefined ratios are null. The ordered pair determines the denominator. A reversed pair stays separate. These are historical fills within the sample, so they cannot establish a current executable quote.
 
+## Break down liquidity-pool volume by pool
+
+Use `--by-pool` to include a `pools` section alongside the existing venue `total`. Pool IDs are read from either `base_liquidity_pool_id` or `counter_liquidity_pool_id`; a missing ID is reported under `unknown`, and contradictory nonempty IDs are rejected. Each pool reports integer base/counter units and fill count. Orderbook fills remain only in the venue total. `--merge-reverse` swaps amounts for the pool breakdown while preserving the pool ID.
+
+```sh
+python3 report.py --by-pool --merge-reverse < pools.json
+```
+
+This synthetic input includes two known pools, a missing-ID pool, a repeated trade ID, a reverse fill and an orderbook fill. Pool amounts reconcile to the `liquidity_pool` total while the orderbook stays separate.
+
+```json
+{
+  "pools": {
+    "USD:B/XLM": {
+      "POOL1": {"base": 70000000, "counter": 30000000, "fills": 2},
+      "POOL2": {"base": 50000000, "counter": 10000000, "fills": 1},
+      "unknown": {"base": 60000000, "counter": 20000000, "fills": 1}
+    }
+  },
+  "total": {
+    "USD:B/XLM": {
+      "liquidity_pool": {"base": 180000000, "counter": 60000000},
+      "orderbook": {"base": 80000000, "counter": 50000000}
+    }
+  }
+}
+```
+
 ## Read Stellar Testnet
 
 ```sh

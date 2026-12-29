@@ -1,0 +1,70 @@
+{
+  "_embedded": {
+    "records": [
+      {
+        "id": "pool-forward",
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "liquidity_pool",
+        "base_amount": "1",
+        "counter_amount": "3",
+        "base_liquidity_pool_id": "POOL1"
+      },
+      {
+        "id": "pool-forward",
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "liquidity_pool",
+        "base_amount": "1",
+        "counter_amount": "3",
+        "base_liquidity_pool_id": "POOL1"
+      },
+      {
+        "id": "pool-reverse",
+        "base_asset_type": "credit_alphanum4",
+        "base_asset_code": "USD",
+        "base_asset_issuer": "B",
+        "counter_asset_type": "native",
+        "trade_type": "liquidity_pool",
+        "base_amount": "4",
+        "counter_amount": "2",
+        "counter_liquidity_pool_id": "POOL1"
+      },
+      {
+        "id": "pool-two",
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "liquidity_pool",
+        "base_amount": "1",
+        "counter_amount": "5",
+        "base_liquidity_pool_id": "POOL2"
+      },
+      {
+        "id": "pool-unknown",
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "liquidity_pool",
+        "base_amount": "2",
+        "counter_amount": "6"
+      },
+      {
+        "id": "book-fill",
+        "base_asset_type": "native",
+        "counter_asset_type": "credit_alphanum4",
+        "counter_asset_code": "USD",
+        "counter_asset_issuer": "B",
+        "trade_type": "orderbook",
+        "base_amount": "5",
+        "counter_amount": "8"
+      }
+    ]
+  }
+}
