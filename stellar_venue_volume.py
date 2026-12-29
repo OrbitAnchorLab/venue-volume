@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -83,6 +84,36 @@ def analyze(data):
     return totals
 
 
+def utc_hour(value):
+    if not isinstance(value, str):
+        raise ValueError("expected timezone-aware ledger_close_time")
+    timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        closed = datetime.fromisoformat(timestamp)
+    except ValueError as error:
+        raise ValueError("invalid ledger_close_time") from error
+    if closed.tzinfo is None or closed.utcoffset() is None:
+        raise ValueError("ledger_close_time must include a timezone")
+    return closed.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+def analyze_hourly(data):
+    rows = list(unique(records(data)))
+    groups = {}
+    for row in rows:
+        start = utc_hour(row["ledger_close_time"])
+        groups.setdefault(start, []).append(row)
+    return {
+        "total": analyze({"_embedded": {"records": rows}}),
+        "hours": {
+            start.isoformat().replace("+00:00", "Z"): analyze(
+                {"_embedded": {"records": grouped_rows}}
+            )
+            for start, grouped_rows in sorted(groups.items())
+        },
+    }
+
+
 def liquidity_pool_id(row):
     identifiers = []
     for field in ("base_liquidity_pool_id", "counter_liquidity_pool_id"):
@@ -139,23 +170,30 @@ def normalize_pairs(totals):
             )
             target["base"] += values["counter" if reverse else "base"]
             target["counter"] += values["base" if reverse else "counter"]
+            if "fills" in values:
+                target["fills"] = target.get("fills", 0) + values["fills"]
     return normalized
 
 
-def normalize_pools(pools):
-    normalized = {}
-    for pair, pool_records in pools.items():
-        left, right = pair.split("/")
-        reverse = left > right
-        key = right + "/" + left if reverse else pair
-        for pool_id, values in pool_records.items():
-            target = normalized.setdefault(key, {}).setdefault(
-                pool_id, {"base": 0, "counter": 0, "fills": 0}
-            )
-            target["base"] += values["counter" if reverse else "base"]
-            target["counter"] += values["base" if reverse else "counter"]
-            target["fills"] += values["fills"]
-    return normalized
+def volume_report(data, *, hourly=False, by_pool=False, merge_reverse=False, shares=False):
+    def venue_stats(totals):
+        if merge_reverse:
+            totals = normalize_pairs(totals)
+        return summarize(totals) if shares else totals
+
+    if not hourly and not by_pool:
+        return venue_stats(analyze(data))
+
+    result = analyze_hourly(data) if hourly else {"total": analyze(data)}
+    result["total"] = venue_stats(result["total"])
+    if hourly:
+        result["hours"] = {
+            hour: venue_stats(totals) for hour, totals in result["hours"].items()
+        }
+    if by_pool:
+        pools = analyze_pools(data)
+        result["pools"] = normalize_pairs(pools) if merge_reverse else pools
+    return result
 
 
 def fetch(url):
@@ -184,6 +222,11 @@ def main():
         "--shares",
         action="store_true",
         help="include rational venue shares and aggregate execution prices",
+    )
+    parser.add_argument(
+        "--hourly",
+        action="store_true",
+        help="group trades into half-open UTC hours using ledger_close_time",
     )
     parser.add_argument(
         "--by-pool",
@@ -218,22 +261,13 @@ def main():
             if args.testnet or args.mainnet
             else json.load(sys.stdin)
         )
-        if args.by_pool:
-            result = {
-                "total": analyze(data),
-                "pools": analyze_pools(data),
-            }
-            if args.merge_reverse:
-                result["total"] = normalize_pairs(result["total"])
-                result["pools"] = normalize_pools(result["pools"])
-            if args.shares:
-                result["total"] = summarize(result["total"])
-        else:
-            result = analyze(data)
-            if args.merge_reverse:
-                result = normalize_pairs(result)
-            if args.shares:
-                result = summarize(result)
+        result = volume_report(
+            data,
+            hourly=args.hourly,
+            by_pool=args.by_pool,
+            merge_reverse=args.merge_reverse,
+            shares=args.shares,
+        )
         output = json.dumps(result, indent=2, sort_keys=True)
         if args.save_input:
             with open(args.save_input, "x", encoding="utf-8") as stream:

@@ -88,6 +88,47 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(venue["base_share"])
         self.assertIsNone(venue["counter_per_base"])
 
+    def test_hourly_utc_boundaries_shares_and_total_reconciliation(self):
+        self.data = json.loads(Path("hourly.json").read_text())
+        result = self.cli("--hourly", "--shares")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report_data = json.loads(result.stdout)
+        hours = report_data["hours"]
+        self.assertEqual(
+            list(hours), ["2024-01-01T00:00:00Z", "2024-01-01T01:00:00Z"]
+        )
+        self.assertEqual(
+            hours["2024-01-01T00:00:00Z"]["XLM/USD:B"]["orderbook"]["base_share"],
+            "1/3",
+        )
+        self.assertEqual(
+            hours["2024-01-01T00:00:00Z"]["XLM/USD:B"]["liquidity_pool"][
+                "base_share"
+            ],
+            "2/3",
+        )
+        self.assertEqual(
+            hours["2024-01-01T01:00:00Z"]["XLM/USD:B"]["orderbook"]["base_share"],
+            "3/4",
+        )
+        self.assertEqual(
+            hours["2024-01-01T01:00:00Z"]["XLM/USD:B"]["liquidity_pool"][
+                "base_share"
+            ],
+            "1/4",
+        )
+
+        for pair, venues in report_data["total"].items():
+            for venue, totals in venues.items():
+                for side in ("base", "counter"):
+                    self.assertEqual(
+                        totals[side],
+                        sum(
+                            bucket[pair][venue][side]
+                            for bucket in hours.values()
+                        ),
+                    )
+
     def test_pool_breakdown_reconciles_after_reverse_merge(self):
         self.data = json.loads(Path("pools.json").read_text())
         result = self.cli("--by-pool", "--merge-reverse")
@@ -125,3 +166,39 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertFalse(result.stdout)
         self.assertIn("conflicting liquidity pool ids", result.stderr)
+
+    def test_combined_hour_and_pool_views(self):
+        self.data = json.loads(Path("hourly.json").read_text())
+        rows = self.data["_embedded"]["records"]
+        rows[1].update(id="one", base_liquidity_pool_id="A")
+        rows[3]["counter_liquidity_pool_id"] = "B"
+        rows.append(rows[1].copy())
+        flags = ("--merge-reverse", "--shares")
+        result = self.cli("--hourly", "--by-pool", *flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        combined = json.loads(result.stdout)
+        hourly = json.loads(self.cli("--hourly", *flags).stdout)
+        by_pool = json.loads(self.cli("--by-pool", *flags).stdout)
+        self.assertEqual(combined, {**hourly, **by_pool})
+        self.assertEqual(combined["total"], json.loads(self.cli(*flags).stdout))
+        self.assertEqual(
+            combined["pools"]["USD:B/XLM"],
+            {
+                "A": {"base": 40_000_000, "counter": 20_000_000, "fills": 1},
+                "B": {"base": 40_000_000, "counter": 10_000_000, "fills": 1},
+            },
+        )
+        self.assertEqual(
+            combined["hours"]["2024-01-01T00:00:00Z"]["USD:B/XLM"]["liquidity_pool"][
+                "base_share"
+            ],
+            "4/7",
+        )
+
+    def test_hourly_rejects_missing_timezone_before_producing_output(self):
+        self.data = json.loads(Path("hourly.json").read_text())
+        self.data["_embedded"]["records"][0]["ledger_close_time"] = "2024-01-01T01:00:00"
+        result = self.cli("--hourly", "--by-pool")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(result.stdout)
+        self.assertIn("timezone", result.stderr)
