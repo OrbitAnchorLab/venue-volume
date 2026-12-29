@@ -1,3 +1,4 @@
 include example.json report.py test*.py CONTRIBUTING.md
 include workflow.json
 include hourly.json
+include pools.json

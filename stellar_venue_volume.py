@@ -65,14 +65,14 @@ def unique(rows):
         yield record
 
 
+def asset(row, side):
+    if row[side + "_asset_type"] == "native":
+        return "XLM"
+    return row[side + "_asset_code"] + ":" + row[side + "_asset_issuer"]
+
+
 def analyze(data):
     rows = records(data)
-
-    def asset(row, side):
-        if row[side + "_asset_type"] == "native":
-            return "XLM"
-        return row[side + "_asset_code"] + ":" + row[side + "_asset_issuer"]
-
     totals = {}
     for row in unique(rows):
         pair = asset(row, "base") + "/" + asset(row, "counter")
@@ -106,12 +106,42 @@ def analyze_hourly(data):
     return {
         "total": analyze({"_embedded": {"records": rows}}),
         "hours": {
-            start.strftime("%Y-%m-%dT%H:%M:%SZ"): analyze(
+            start.isoformat().replace("+00:00", "Z"): analyze(
                 {"_embedded": {"records": grouped_rows}}
             )
             for start, grouped_rows in sorted(groups.items())
         },
     }
+
+
+def liquidity_pool_id(row):
+    identifiers = []
+    for field in ("base_liquidity_pool_id", "counter_liquidity_pool_id"):
+        value = row.get(field)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("invalid liquidity pool id")
+        identifiers.append(value)
+    if len(set(identifiers)) > 1:
+        raise ValueError("conflicting liquidity pool ids")
+    return identifiers[0] if identifiers else "unknown"
+
+
+def analyze_pools(data):
+    pools = {}
+    for row in unique(records(data)):
+        if row["trade_type"] != "liquidity_pool":
+            continue
+        pair = asset(row, "base") + "/" + asset(row, "counter")
+        pool_id = liquidity_pool_id(row)
+        amounts = pools.setdefault(pair, {}).setdefault(
+            pool_id, {"base": 0, "counter": 0, "fills": 0}
+        )
+        amounts["base"] += units(row["base_amount"])
+        amounts["counter"] += units(row["counter_amount"])
+        amounts["fills"] += 1
+    return pools
 
 
 def summarize(totals):
@@ -140,7 +170,30 @@ def normalize_pairs(totals):
             )
             target["base"] += values["counter" if reverse else "base"]
             target["counter"] += values["base" if reverse else "counter"]
+            if "fills" in values:
+                target["fills"] = target.get("fills", 0) + values["fills"]
     return normalized
+
+
+def volume_report(data, *, hourly=False, by_pool=False, merge_reverse=False, shares=False):
+    def venue_stats(totals):
+        if merge_reverse:
+            totals = normalize_pairs(totals)
+        return summarize(totals) if shares else totals
+
+    if not hourly and not by_pool:
+        return venue_stats(analyze(data))
+
+    result = analyze_hourly(data) if hourly else {"total": analyze(data)}
+    result["total"] = venue_stats(result["total"])
+    if hourly:
+        result["hours"] = {
+            hour: venue_stats(totals) for hour, totals in result["hours"].items()
+        }
+    if by_pool:
+        pools = analyze_pools(data)
+        result["pools"] = normalize_pairs(pools) if merge_reverse else pools
+    return result
 
 
 def fetch(url):
@@ -176,6 +229,11 @@ def main():
         help="group trades into half-open UTC hours using ledger_close_time",
     )
     parser.add_argument(
+        "--by-pool",
+        action="store_true",
+        help="include liquidity-pool totals grouped by pool ID",
+    )
+    parser.add_argument(
         "--pages",
         type=int,
         default=None,
@@ -203,26 +261,13 @@ def main():
             if args.testnet or args.mainnet
             else json.load(sys.stdin)
         )
-        if args.hourly:
-            result = analyze_hourly(data)
-            if args.merge_reverse:
-                result["total"] = normalize_pairs(result["total"])
-                result["hours"] = {
-                    start: normalize_pairs(totals)
-                    for start, totals in result["hours"].items()
-                }
-            if args.shares:
-                result["total"] = summarize(result["total"])
-                result["hours"] = {
-                    start: summarize(totals)
-                    for start, totals in result["hours"].items()
-                }
-        else:
-            result = analyze(data)
-            if args.merge_reverse:
-                result = normalize_pairs(result)
-            if args.shares:
-                result = summarize(result)
+        result = volume_report(
+            data,
+            hourly=args.hourly,
+            by_pool=args.by_pool,
+            merge_reverse=args.merge_reverse,
+            shares=args.shares,
+        )
         output = json.dumps(result, indent=2, sort_keys=True)
         if args.save_input:
             with open(args.save_input, "x", encoding="utf-8") as stream:

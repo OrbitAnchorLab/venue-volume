@@ -99,7 +99,7 @@ Ratios are exact strings. Undefined ratios are null. The ordered pair determines
 
 ## Group volume into UTC hours
 
-Use `--hourly` to group fills by `ledger_close_time`. Each key in `hours` is the UTC hour start; its window is half-open, `[start, start + 1 hour)`. Timestamps are normalized to UTC before flooring, so equivalent timezone offsets share a bucket and a fill exactly on an hour boundary belongs to the new hour. The report also includes `total`, which equals the sum of the hourly buckets. With `--shares`, each bucket's venue shares are computed against that bucket's base volume.
+Use `--hourly` to group fills by `ledger_close_time`. Each key in `hours` is the UTC hour start. Its window is half-open, `[start, start + 1 hour)`. Timestamps are normalized to UTC before flooring, so equivalent timezone offsets share a bucket and a fill exactly on an hour boundary belongs to the new hour. Base and counter amounts across all hourly buckets add up to the corresponding amounts in `total`. With `--shares`, each bucket's venue shares are computed against that bucket's base volume.
 
 ```sh
 python3 report.py --hourly --shares < hourly.json
@@ -160,6 +160,43 @@ The fixture is intentionally out of order. The orderbook fill at 01:00Z is in th
     }
   }
 }
+```
+
+## Break down liquidity-pool volume by pool
+
+Use `--by-pool` to include a `pools` section alongside the existing venue `total`. Pool IDs are read from either `base_liquidity_pool_id` or `counter_liquidity_pool_id`. A missing ID is reported under `unknown`, and contradictory nonempty IDs are rejected. Each pool reports integer base/counter units and fill count. Orderbook fills remain only in the venue total. `--merge-reverse` swaps amounts for the pool breakdown while preserving the pool ID.
+
+```sh
+python3 report.py --by-pool --merge-reverse < pools.json
+```
+
+This synthetic input includes two known pools, a missing-ID pool, a repeated trade ID, a reverse fill and an orderbook fill. Pool amounts reconcile to the `liquidity_pool` total while the orderbook stays separate.
+
+```json
+{
+  "pools": {
+    "USD:B/XLM": {
+      "POOL1": {"base": 70000000, "counter": 30000000, "fills": 2},
+      "POOL2": {"base": 50000000, "counter": 10000000, "fills": 1},
+      "unknown": {"base": 60000000, "counter": 20000000, "fills": 1}
+    }
+  },
+  "total": {
+    "USD:B/XLM": {
+      "liquidity_pool": {"base": 180000000, "counter": 60000000},
+      "orderbook": {"base": 80000000, "counter": 50000000}
+    }
+  }
+}
+```
+
+You can combine both views. The `hours` section groups venues by UTC hour
+and `pools` reports each pool across the whole sample. Both views use the
+same deduplicated trades. For example, the two pool fills in `hourly.json`
+lack IDs, so they appear together under `unknown` with a fill count of 2.
+
+```sh
+python3 report.py --hourly --by-pool --shares --merge-reverse < hourly.json
 ```
 
 ## Read Stellar Testnet
